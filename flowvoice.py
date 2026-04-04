@@ -1,17 +1,23 @@
+import logging
 import threading
 import tkinter as tk
 
 import win32gui
 
+import log_setup
 import settings as _settings
 from api_client import TranscriptionError, transcribe
 from config import load_config
 from hotkey_listener import HotkeyListener
+from log_viewer import LogViewer
 from overlay import Overlay, OverlayState
 from paste_helper import paste_to_window
 from recorder import Recorder
 from shortcut_dialog import ShortcutCaptureDialog
 from tray import Tray
+
+log_setup.setup()
+_log = logging.getLogger(__name__)
 
 
 class _State:
@@ -34,6 +40,7 @@ class FlowVoice:
         self._overlay = Overlay(self._root)
         self._recorder = Recorder(self._config.max_duration)
         self._listener: HotkeyListener | None = None
+        self._log_viewer = LogViewer(self._root)
 
         self._tray = Tray(
             get_settings=lambda: self._s,
@@ -41,8 +48,12 @@ class FlowVoice:
             on_set_language=lambda lang: self._root.after(0, lambda: self._set_language(lang)),
             on_change_shortcut=lambda: self._root.after(0, self._show_shortcut_dialog),
             on_toggle_startup=lambda: self._root.after(0, self._toggle_startup),
+            on_show_logs=lambda: self._root.after(0, self._log_viewer.show),
             on_quit=lambda: self._root.after(0, self._quit),
         )
+
+        _log.info("FlowVoice started - hotkey=%r language=%r enabled=%s",
+                  self._s["hotkey"], self._s["language"], self._s["enabled"])
 
         threading.Thread(target=self._warmup, daemon=True).start()
 
@@ -84,6 +95,7 @@ class FlowVoice:
     def _toggle_enabled(self):
         self._s["enabled"] = not self._s["enabled"]
         _settings.save(self._s)
+        _log.info("enabled toggled -> %s", self._s["enabled"])
         if self._s["enabled"]:
             self._start_listener()
         else:
@@ -94,11 +106,12 @@ class FlowVoice:
         self._tray.refresh()
 
     def _set_language(self, language: str):
+        _log.info("language changed -> %r", language)
         self._s["language"] = language
         _settings.save(self._s)
 
     def _show_shortcut_dialog(self):
-        # Pause listener so it doesn't intercept keystrokes during capture
+        _log.info("opening shortcut dialog (listener paused)")
         self._stop_listener()
         ShortcutCaptureDialog(
             self._root,
@@ -108,11 +121,13 @@ class FlowVoice:
         )
 
     def _apply_hotkey(self, hotkey: str):
+        _log.info("hotkey updated -> %r", hotkey)
         self._s["hotkey"] = hotkey
         _settings.save(self._s)
         self._restore_listener()
 
     def _restore_listener(self):
+        _log.debug("restoring listener (enabled=%s)", self._s["enabled"])
         if self._s["enabled"]:
             self._start_listener()
 
@@ -129,17 +144,21 @@ class FlowVoice:
     def _on_hotkey_press(self):
         with self._state_lock:
             if self._state != _State.IDLE:
+                _log.debug("hotkey press ignored - state=%s", self._state)
                 return
             self._captured_hwnd = win32gui.GetForegroundWindow()
             self._state = _State.RECORDING
+        _log.info("recording started (hwnd=%s)", self._captured_hwnd)
         self._recorder.start()
         self._root.after(0, lambda: self._overlay.show(OverlayState.RECORDING))
 
     def _on_hotkey_release(self):
         with self._state_lock:
             if self._state != _State.RECORDING:
+                _log.debug("hotkey release ignored - state=%s", self._state)
                 return
             self._state = _State.PROCESSING
+        _log.info("recording stopped - starting transcription")
         self._root.after(0, lambda: self._overlay.show(OverlayState.PROCESSING))
         threading.Thread(target=self._process_audio, daemon=True).start()
 
@@ -147,6 +166,7 @@ class FlowVoice:
 
     def _process_audio(self):
         wav_bytes = self._recorder.stop()
+        _log.debug("audio encoded - size=%d bytes", len(wav_bytes))
         try:
             transcript = transcribe(
                 wav_bytes,
@@ -155,10 +175,13 @@ class FlowVoice:
                 self._config.preprocess,
             )
             if transcript:
+                _log.info("transcription success - %d chars", len(transcript))
                 self._root.after(0, lambda t=transcript: self._on_success(t))
             else:
+                _log.warning("transcription returned empty result")
                 self._root.after(0, lambda: self._on_error("Aucune parole detectee."))
         except TranscriptionError as exc:
+            _log.error("transcription error: %s", exc)
             self._root.after(0, lambda msg=str(exc): self._on_error(msg))
 
     def _on_success(self, transcript: str):

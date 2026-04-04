@@ -45,6 +45,7 @@ class Tray:
         on_set_language,
         on_change_shortcut,
         on_toggle_startup,
+        on_show_logs,
         on_quit,
     ):
         self._get_settings = get_settings
@@ -52,6 +53,7 @@ class Tray:
         self._on_set_language = on_set_language
         self._on_change_shortcut = on_change_shortcut
         self._on_toggle_startup = on_toggle_startup
+        self._on_show_logs = on_show_logs
         self._on_quit = on_quit
         self._icon = self._create_icon()
 
@@ -86,6 +88,7 @@ class Tray:
                 lambda *_: self._on_toggle_startup(),
                 checked=lambda item: _settings.get_startup_enabled(),
             ),
+            pystray.MenuItem("Journaux", lambda *_: self._on_show_logs()),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quitter", lambda *_: self._on_quit()),
         )
