@@ -1,0 +1,10 @@
+.env
+.venv/
+settings.json
+__pycache__/
+*.pyc
+*.pyo
+*.wav
+*.egg-info/
+dist/
+build/
