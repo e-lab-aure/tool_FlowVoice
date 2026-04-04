@@ -2,6 +2,10 @@ import json
 import os
 import winreg
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 _DIR = os.path.dirname(os.path.abspath(__file__))
 _SETTINGS_FILE = os.path.join(_DIR, "settings.json")
 _APP_NAME = "FlowVoice"
@@ -11,6 +15,9 @@ _DEFAULTS = {
     "language": "auto",
     "hotkey": "<ctrl>+<space>",
     "enabled": True,
+    # Host/port fall back to env vars so existing .env setups keep working
+    "host": os.environ.get("FLOWVOICE_HOST", "localhost"),
+    "port": int(os.environ.get("FLOWVOICE_PORT", "5000")),
 }
 
 

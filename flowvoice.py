@@ -13,6 +13,7 @@ from log_viewer import LogViewer
 from overlay import Overlay, OverlayState
 from paste_helper import paste_to_window
 from recorder import Recorder
+from server_dialog import ServerDialog
 from shortcut_dialog import ShortcutCaptureDialog
 from tray import Tray
 
@@ -49,6 +50,7 @@ class FlowVoice:
             on_change_shortcut=lambda: self._root.after(0, self._show_shortcut_dialog),
             on_toggle_startup=lambda: self._root.after(0, self._toggle_startup),
             on_show_logs=lambda: self._root.after(0, self._log_viewer.show),
+            on_show_server=lambda: self._root.after(0, self._show_server_dialog),
             on_quit=lambda: self._root.after(0, self._quit),
         )
 
@@ -61,7 +63,7 @@ class FlowVoice:
         import requests
         try:
             requests.get(
-                f"http://{self._config.host}:{self._config.port}/languages",
+                f"http://{self._s['host']}:{self._s['port']}/languages",
                 timeout=5,
             )
         except Exception:
@@ -131,6 +133,22 @@ class FlowVoice:
         if self._s["enabled"]:
             self._start_listener()
 
+    def _show_server_dialog(self):
+        _log.info("opening server dialog")
+        ServerDialog(
+            self._root,
+            current_host=self._s["host"],
+            current_port=self._s["port"],
+            on_save=self._apply_server,
+            on_cancel=lambda: None,
+        )
+
+    def _apply_server(self, host: str, port: int):
+        _log.info("server updated -> %s:%s", host, port)
+        self._s["host"] = host
+        self._s["port"] = port
+        _settings.save(self._s)
+
     def _toggle_startup(self):
         _settings.set_startup_enabled(not _settings.get_startup_enabled())
 
@@ -167,10 +185,11 @@ class FlowVoice:
     def _process_audio(self):
         wav_bytes = self._recorder.stop()
         _log.debug("audio encoded - size=%d bytes", len(wav_bytes))
+        api_url = f"http://{self._s['host']}:{self._s['port']}/api/transcribe-live"
         try:
             transcript = transcribe(
                 wav_bytes,
-                self._config.api_url,
+                api_url,
                 self._s["language"],
                 self._config.preprocess,
             )
