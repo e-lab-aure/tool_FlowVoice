@@ -1,6 +1,7 @@
 .env
 .venv/
 settings.json
+CLAUDE.md
 __pycache__/
 *.pyc
 *.pyo
