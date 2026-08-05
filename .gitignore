@@ -6,6 +6,7 @@ __pycache__/
 *.pyc
 *.pyo
 *.wav
+*.log
 *.egg-info/
 dist/
 build/
