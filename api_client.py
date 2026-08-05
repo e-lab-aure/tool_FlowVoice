@@ -6,6 +6,19 @@ class TranscriptionError(Exception):
     pass
 
 
+# WAV payloads are 16 kHz mono PCM_16, so 32000 bytes per second of audio.
+_BYTES_PER_SECOND = 32000
+_BASE_TIMEOUT_SECS = 60
+# The server transcribes faster than realtime, but leave a wide margin so long
+# dictations are not cut off by the client while the model is still working.
+_TIMEOUT_PER_AUDIO_SECOND = 1.0
+
+
+def _timeout_for(wav_bytes: bytes) -> float:
+    audio_secs = len(wav_bytes) / _BYTES_PER_SECOND
+    return _BASE_TIMEOUT_SECS + audio_secs * _TIMEOUT_PER_AUDIO_SECOND
+
+
 def transcribe(wav_bytes: bytes, api_url: str, language: str, preprocess: bool) -> str:
     """
     Send WAV bytes to /api/transcribe-live.
@@ -22,7 +35,9 @@ def transcribe(wav_bytes: bytes, api_url: str, language: str, preprocess: bool) 
     }
 
     try:
-        response = requests.post(api_url, files=files, data=data, timeout=60)
+        response = requests.post(
+            api_url, files=files, data=data, timeout=_timeout_for(wav_bytes)
+        )
     except RequestException as exc:
         raise TranscriptionError(f"Network error: {exc}") from exc
 

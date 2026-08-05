@@ -36,7 +36,7 @@ Copier `.env.example` en `.env` et renseigner l'IP de la machine GPU :
 FLOWVOICE_HOST=192.168.1.x     <- IP de la machine avec Lex-IA
 FLOWVOICE_PORT=5000
 FLOWVOICE_LANGUAGE=fr          <- langue par defaut (ou auto)
-FLOWVOICE_MAX_DURATION=60
+FLOWVOICE_MAX_DURATION=600     <- duree max d'une dictee en secondes
 ```
 
 **4. Lancer**

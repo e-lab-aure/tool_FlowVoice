@@ -184,6 +184,7 @@ class FlowVoice:
 
     def _process_audio(self):
         wav_bytes = self._recorder.stop()
+        truncated = self._recorder.truncated
         _log.debug("audio encoded - size=%d bytes", len(wav_bytes))
         api_url = f"http://{self._s['host']}:{self._s['port']}/api/transcribe-live"
         try:
@@ -195,7 +196,9 @@ class FlowVoice:
             )
             if transcript:
                 _log.info("transcription success - %d chars", len(transcript))
-                self._root.after(0, lambda t=transcript: self._on_success(t))
+                self._root.after(
+                    0, lambda t=transcript: self._on_success(t, truncated)
+                )
             else:
                 _log.warning("transcription returned empty result")
                 self._root.after(0, lambda: self._on_error("Aucune parole detectee."))
@@ -203,16 +206,24 @@ class FlowVoice:
             _log.error("transcription error: %s", exc)
             self._root.after(0, lambda msg=str(exc): self._on_error(msg))
 
-    def _on_success(self, transcript: str):
-        preview = transcript[:36] + "..." if len(transcript) > 36 else transcript
-        self._overlay.show(OverlayState.DONE, preview)
+    def _on_success(self, transcript: str, truncated: bool = False):
+        if truncated:
+            # The tail of the dictation was dropped - say so rather than showing
+            # a normal preview that hides the loss.
+            self._overlay.show(
+                OverlayState.ERROR,
+                f"Coupe a {self._config.max_duration}s - fin perdue",
+            )
+        else:
+            preview = transcript[:36] + "..." if len(transcript) > 36 else transcript
+            self._overlay.show(OverlayState.DONE, preview)
         hwnd = self._captured_hwnd
         threading.Thread(
             target=paste_to_window, args=(hwnd, transcript), daemon=True
         ).start()
         with self._state_lock:
             self._state = _State.IDLE
-        self._root.after(1500, self._overlay.hide)
+        self._root.after(3000 if truncated else 1500, self._overlay.hide)
 
     def _on_error(self, message: str):
         self._overlay.show(OverlayState.ERROR, message)

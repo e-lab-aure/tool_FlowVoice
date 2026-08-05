@@ -22,6 +22,6 @@ def load_config() -> Config:
     language = os.environ.get("FLOWVOICE_LANGUAGE", "auto")
     hotkey = os.environ.get("FLOWVOICE_HOTKEY", "<ctrl>+<space>")
     preprocess = os.environ.get("FLOWVOICE_PREPROCESS", "false").lower() == "true"
-    max_duration = int(os.environ.get("FLOWVOICE_MAX_DURATION", "60"))
+    max_duration = int(os.environ.get("FLOWVOICE_MAX_DURATION", "600"))
     api_url = f"http://{host}:{port}/api/transcribe-live"
     return Config(host, port, language, hotkey, preprocess, max_duration, api_url)
