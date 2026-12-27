@@ -34,6 +34,9 @@ class LogViewer:
             self._win.focus_force()
             return
         self._build()
+        # Queued records are already in the file - drop them to avoid showing them twice
+        with log_setup.live_queue.mutex:
+            log_setup.live_queue.queue.clear()
         self._load_file()
         self._poll()
 

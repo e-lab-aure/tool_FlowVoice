@@ -12,10 +12,10 @@ _APP_NAME = "FlowVoice"
 _RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 _DEFAULTS = {
-    "language": "auto",
-    "hotkey": "<ctrl>+<space>",
     "enabled": True,
-    # Host/port fall back to env vars so existing .env setups keep working
+    # Fall back to env vars so existing .env setups keep working
+    "language": os.environ.get("FLOWVOICE_LANGUAGE", "auto"),
+    "hotkey": os.environ.get("FLOWVOICE_HOTKEY", "<ctrl>+<space>"),
     "host": os.environ.get("FLOWVOICE_HOST", "localhost"),
     "port": int(os.environ.get("FLOWVOICE_PORT", "5000")),
 }

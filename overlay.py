@@ -48,15 +48,20 @@ class Overlay:
         self._root = root
         self._win: tk.Toplevel | None = None
         self._anim_job = None
+        self._hide_job = None
 
-    def show(self, state: OverlayState, message: str = ""):
+    def show(self, state: OverlayState, message: str = "", hide_after_ms: int | None = None):
         """Create or update the overlay. Must be called from the main thread."""
+        self._cancel_hide()
         if self._win is None:
             self._build_window()
         self._apply_state(state, message)
+        if hide_after_ms is not None:
+            self._hide_job = self._root.after(hide_after_ms, self.hide)
 
     def hide(self):
         """Destroy the overlay. Must be called from the main thread."""
+        self._cancel_hide()
         self._cancel_animation()
         if self._win:
             self._win.destroy()
@@ -119,6 +124,11 @@ class Overlay:
         self._anim_job = self._root.after(
             400, lambda: self._animate_dots(count + 1)
         )
+
+    def _cancel_hide(self):
+        if self._hide_job:
+            self._root.after_cancel(self._hide_job)
+            self._hide_job = None
 
     def _cancel_animation(self):
         if self._anim_job:

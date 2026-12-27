@@ -80,6 +80,8 @@ class FlowVoice:
     # --- Listener lifecycle ---
 
     def _start_listener(self):
+        # A listener left running would keep firing even once FlowVoice is disabled
+        self._stop_listener()
         self._listener = HotkeyListener(
             self._s["hotkey"],
             on_press=self._on_hotkey_press,
@@ -91,6 +93,13 @@ class FlowVoice:
         if self._listener:
             self._listener.stop()
             self._listener = None
+        # The key release will never be seen: drop the recording and free the microphone
+        with self._state_lock:
+            if self._state != _State.RECORDING:
+                return
+            self._state = _State.IDLE
+        self._overlay.hide()
+        self._recorder.stop()
 
     # --- Tray actions (always called on main thread via root.after) ---
 
@@ -102,9 +111,6 @@ class FlowVoice:
             self._start_listener()
         else:
             self._stop_listener()
-            self._overlay.hide()
-            with self._state_lock:
-                self._state = _State.IDLE
         self._tray.refresh()
 
     def _set_language(self, language: str):
@@ -167,7 +173,12 @@ class FlowVoice:
             self._captured_hwnd = win32gui.GetForegroundWindow()
             self._state = _State.RECORDING
         _log.info("recording started (hwnd=%s)", self._captured_hwnd)
-        self._recorder.start()
+        try:
+            self._recorder.start()
+        except Exception:
+            _log.exception("could not start recording")
+            self._root.after(0, lambda: self._on_error("Micro indisponible"))
+            return
         self._root.after(0, lambda: self._overlay.show(OverlayState.RECORDING))
 
     def _on_hotkey_release(self):
@@ -183,11 +194,11 @@ class FlowVoice:
     # --- Audio processing ---
 
     def _process_audio(self):
-        wav_bytes = self._recorder.stop()
-        truncated = self._recorder.truncated
-        _log.debug("audio encoded - size=%d bytes", len(wav_bytes))
         api_url = f"http://{self._s['host']}:{self._s['port']}/api/transcribe-live"
         try:
+            wav_bytes = self._recorder.stop()
+            truncated = self._recorder.truncated
+            _log.debug("audio encoded - size=%d bytes", len(wav_bytes))
             transcript = transcribe(
                 wav_bytes,
                 api_url,
@@ -205,6 +216,10 @@ class FlowVoice:
         except TranscriptionError as exc:
             _log.error("transcription error: %s", exc)
             self._root.after(0, lambda msg=str(exc): self._on_error(msg))
+        except Exception:
+            # Without this the state would stay PROCESSING and block every later dictation
+            _log.exception("unexpected error while processing audio")
+            self._root.after(0, lambda: self._on_error("Erreur - voir les journaux"))
 
     def _on_success(self, transcript: str, truncated: bool = False):
         if truncated:
@@ -213,23 +228,31 @@ class FlowVoice:
             self._overlay.show(
                 OverlayState.ERROR,
                 f"Coupe a {self._config.max_duration}s - fin perdue",
+                hide_after_ms=3000,
             )
         else:
             preview = transcript[:36] + "..." if len(transcript) > 36 else transcript
-            self._overlay.show(OverlayState.DONE, preview)
+            self._overlay.show(OverlayState.DONE, preview, hide_after_ms=1500)
         hwnd = self._captured_hwnd
         threading.Thread(
-            target=paste_to_window, args=(hwnd, transcript), daemon=True
+            target=self._paste, args=(hwnd, transcript), daemon=True
         ).start()
         with self._state_lock:
             self._state = _State.IDLE
-        self._root.after(3000 if truncated else 1500, self._overlay.hide)
+
+    def _paste(self, hwnd: int, transcript: str):
+        try:
+            paste_to_window(hwnd, transcript)
+        except Exception:
+            _log.exception("paste failed (hwnd=%s)", hwnd)
+            self._root.after(0, lambda: self._overlay.show(
+                OverlayState.ERROR, "Echec - collez avec Ctrl+V", hide_after_ms=3000,
+            ))
 
     def _on_error(self, message: str):
-        self._overlay.show(OverlayState.ERROR, message)
+        self._overlay.show(OverlayState.ERROR, message, hide_after_ms=3000)
         with self._state_lock:
             self._state = _State.IDLE
-        self._root.after(3000, self._overlay.hide)
 
 
 if __name__ == "__main__":
