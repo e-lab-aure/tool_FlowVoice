@@ -2,6 +2,7 @@
 .venv/
 settings.json
 CLAUDE.md
+AGENTS.md
 __pycache__/
 *.pyc
 *.pyo
